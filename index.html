@@ -985,6 +985,7 @@
                     <div class="panel-header sticky">
                         <div class="panel-title">Income Sources</div>
                         <div class="panel-actions">
+                            <button class="btn btn-sm" id="left-over-btn" hidden>＋ Left Over</button>
                             <button class="btn btn-primary btn-sm" id="add-income-btn">＋ Add</button>
                         </div>
                     </div>
@@ -1056,6 +1057,7 @@
                         </table>
                     </div>
                     <div id="fuel-bar-section"></div>
+                    <div id="fuel-recon-section"></div>
                 </div>
             </div>
 
@@ -1579,6 +1581,7 @@ class BudgetTracker {
         document.querySelectorAll('.sub-tab').forEach(btn => btn.addEventListener('click', () => this.switchExpenseTab(btn.dataset.category)));
 
         $('add-income-btn').addEventListener('click', () => this.addIncome());
+        $('left-over-btn').addEventListener('click', () => this.addLeftOver());
         $('update-fuel-advance-btn').addEventListener('click', () => this.updateFuelAdvance());
         $('add-fuel-btn').addEventListener('click', () => this.addFuelPurchase());
 
@@ -1691,24 +1694,106 @@ class BudgetTracker {
 
     editIncome(idx) {
         const r = this.entryRef(this.data.current_month, m => m.income, idx);
+        const linked = r.entry.fuel_month;   // the fuel advance: amount stays in step with the Fuel tab
+        const hint = linked ? `This is your ${this.fullMonthName(linked)} fuel advance. Changing the amount also updates the Fuel tab.` : '';
         this.showIncomeDialog('Edit Income', r.entry, result => {
             const i = r.index(); if (i < 0) return;
+            if (linked) { result.fuel_month = linked; this.data.months[r.bucket].fuel_advance = result.amount; }
             r.list()[i] = result;
             this.commit(r.bucket);
         }, () => {
-            if (!confirm('Delete this income source?')) return false;
+            if (!confirm(linked ? `Delete this income? This also sets your ${this.fullMonthName(linked)} fuel advance to R0.` : 'Delete this income source?')) return false;
             const i = r.index(); if (i < 0) return;
             r.list().splice(i, 1);
+            if (linked) this.data.months[r.bucket].fuel_advance = 0;
             this.commit(r.bucket);
-        });
+        }, hint);
+    }
+
+    // "Left Over" = what was actually left in the account from the previous period, typed in by the user
+    addLeftOver() {
+        const prev = this.getPreviousMonth(this.data.current_month);
+        const pm = this.data.months[prev];
+        const hint = (pm ? `${this.formatMonthLabel(prev)} current balance in the app: R${this.periodTotals(pm).current.toFixed(2)}. ` : '') +
+            'Enter what is actually in your account.';
+        this.showIncomeDialog('Add Left Over', { source: `Left Over · ${this.formatMonthLabel(prev)}`, amount: '' }, result => {
+            this.md().income.push(result);
+            this.commit();
+        }, null, hint);
+        $('dialog-amount').focus();
+    }
+
+    hasLeftOver(md) { return md.income.some(i => /left\s*over/i.test(i.source)); }
+
+    // Income and expense totals of a period (old tracker-only fuel entries are not expenses)
+    periodTotals(md) {
+        const income = this.roundMoney(md.income.reduce((s, i) => s + i.amount, 0));
+        let total = 0, paid = 0;
+        for (const [cat, exps] of Object.entries(md.expenses)) {
+            if (cat === 'fuel') continue;
+            total = this.roundMoney(total + exps.reduce((s, e) => s + e.amount, 0));
+            paid = this.roundMoney(paid + exps.reduce((s, e) => e.paid ? s + e.amount : s, 0));
+        }
+        return { income, total, paid, current: this.roundMoney(income - paid), projected: this.roundMoney(income - total) };
+    }
+
+    // Display order, oldest first: dated lists by date; day-of-month lists in pay-period order
+    // (with a 15th start: 15 … 31, then 1 … 14). Returns [{ e, i }] with i = index in the stored list.
+    sortedRows(cat, list) {
+        const start = this.periodStartDay();
+        const rows = list.map((e, i) => ({ e, i }));
+        if (['fixed', 'flexible', 'subscriptions'].includes(cat)) {
+            const k = e => { const d = e.day || 1; return d < start ? d + 31 : d; };
+            return rows.sort((a, b) => k(a.e) - k(b.e));
+        }
+        if (cat === 'income') return rows;
+        return rows.sort((a, b) => (a.e.date || '').localeCompare(b.e.date || ''));
     }
 
     /* ─── Fuel ─── */
     updateFuelAdvance() {
         const v = parseFloat($('fuel-advance').value || 0);
         if (isNaN(v) || v < 0) return alert('Enter a valid amount (not negative)');
-        this.md().fuel_advance = v;
+        const md = this.md();
+        md.fuel_advance = v;
+        this.linkAdvanceIncome(md, this.fuelMonthFor(this.data.current_month), v);
         this.commit();
+    }
+
+    /*
+     * The advance is also income, entered once: keep one linked income entry equal to the advance.
+     * The first time, an existing unlinked "Fuel"/"Petrol" income in this period is adopted, so
+     * money entered by hand before this feature is not counted twice.
+     */
+    linkAdvanceIncome(md, fuelMonth, amount) {
+        let inc = md.income.find(i => i.fuel_month === fuelMonth);
+        if (!inc) {
+            const hand = md.income.filter(i => !i.fuel_month && /^\s*(fuel|petrol)\b/i.test(i.source));
+            if (hand.length === 1) inc = hand[0];
+        }
+        if (amount <= 0) {
+            if (inc && inc.fuel_month) md.income.splice(md.income.indexOf(inc), 1);
+            return;
+        }
+        if (!inc) { inc = {}; md.income.push(inc); }
+        inc.source = `Fuel advance · ${this.fullMonthName(fuelMonth)}`;
+        inc.amount = amount;
+        inc.fuel_month = fuelMonth;
+    }
+
+    // Opens a pre-filled Fuel Recon for the surplus (advance minus purchases) of the fuel month on screen
+    returnFuelSurplus() {
+        const month = this.fuelMonthFor(this.data.current_month);
+        const st = this.fuelStats(month);
+        const surplus = this.roundMoney(st.adv - st.spent - st.returned);
+        const draft = { name: `Fuel Recon · ${this.fullMonthName(month)}`, amount: surplus, paid: true, date: DateFmt.todayISO(), fuel_month: month };
+        this.showExpenseDialog('Return Fuel Surplus', draft, result => {
+            result.recon = true;
+            const key = this.periodKeyForDate(result.date);   // filed in the pay period it is paid in
+            if (!this.data.months[key]) this.initializeMonth(key);
+            this.data.months[key].expenses.fuel_spend.push(result);
+            this.commit(key);
+        }, 'fuel_spend');
     }
 
     // Pay-period bucket a date falls in: with mid-month periods, days before the start day
@@ -1744,8 +1829,20 @@ class BudgetTracker {
         return list.sort((a, b) => (a.e.date || '').localeCompare(b.e.date || ''));
     }
 
+    // Fuel bought for a month. Recon entries (surplus paid back) are not fuel and are left out.
     fuelSpentFor(monthKey, skip) {
-        return this.roundMoney(this.fuelPurchasesFor(monthKey).reduce((s, p) => p.e === skip ? s : s + p.e.amount, 0));
+        return this.roundMoney(this.fuelPurchasesFor(monthKey)
+            .reduce((s, p) => p.e === skip || p.e.recon ? s : s + p.e.amount, 0));
+    }
+
+    // Advance, spent, returned (recons) and what is still to return for a fuel month
+    fuelStats(monthKey) {
+        const list = this.fuelPurchasesFor(monthKey);
+        const adv = (this.data.months[this.bucketForFuelMonth(monthKey)] || {}).fuel_advance || 0;
+        const recons = list.filter(p => p.e.recon);
+        const spent = this.fuelSpentFor(monthKey);
+        const returned = this.roundMoney(recons.reduce((s, p) => s + p.e.amount, 0));
+        return { list, adv, spent, returned, recons, remaining: this.roundMoney(Math.max(0, adv - spent - returned)) };
     }
 
     // True if OK to save: fuel tracking off, no advance set, within the advance, or the user accepts the overspend.
@@ -1809,8 +1906,10 @@ class BudgetTracker {
     editExpense(cat, idx, bucket = this.data.current_month) {
         const isFuel = cat === 'fuel_spend';
         const r = this.entryRef(bucket, m => m.expenses[cat], idx);
-        this.showExpenseDialog(isFuel ? 'Edit Fuel Purchase' : 'Edit Expense', r.entry, result => {
-            if (isFuel && !this.confirmFuelOverspend(result, r.entry)) return false;
+        const isRecon = isFuel && !!r.entry.recon;
+        this.showExpenseDialog(isRecon ? 'Edit Fuel Recon' : isFuel ? 'Edit Fuel Purchase' : 'Edit Expense', r.entry, result => {
+            if (isRecon) result.recon = true;
+            else if (isFuel && !this.confirmFuelOverspend(result, r.entry)) return false;
             const i = r.index(); if (i < 0) return;
             r.list()[i] = result;
             this.commit(r.bucket);
@@ -1896,20 +1995,14 @@ class BudgetTracker {
         $('summary-month-label').textContent = this.formatMonthLabel(this.data.current_month);
 
         const totalIncome = this.roundMoney(md.income.reduce((s, i) => s + i.amount, 0));
-        const fuelAdvance = md.fuel_advance || 0;
         const fuelMonth = this.fuelMonthFor(this.data.current_month);
-        const fuelSpent = this.fuelSpentFor(fuelMonth);
-        const fuelRemaining = this.roundMoney(Math.max(0, fuelAdvance - fuelSpent));
+        const fs = this.fuelStats(fuelMonth);
+        const fuelAdvance = fs.adv, fuelSpent = fs.spent, fuelRemaining = fs.remaining;
 
-        let totalExp = 0, paidExp = 0;
-        for (const [cat, exps] of Object.entries(md.expenses)) {
-            if (cat === 'fuel') continue;
-            totalExp = this.roundMoney(totalExp + exps.reduce((s, e) => s + e.amount, 0));
-            paidExp = this.roundMoney(paidExp + exps.reduce((s, e) => e.paid ? s + e.amount : s, 0));
-        }
-
-        const projectedBalance = this.roundMoney(totalIncome - totalExp);
-        const currentBalance = this.roundMoney(totalIncome - paidExp);
+        const t = this.periodTotals(md);
+        const totalExp = t.total, paidExp = t.paid;
+        const projectedBalance = t.projected;
+        const currentBalance = t.current;
         const unpaidExp = this.roundMoney(totalExp - paidExp);
         const trueBalance = this.roundMoney(projectedBalance - fuelRemaining);
 
@@ -1965,7 +2058,7 @@ class BudgetTracker {
                 const catTotal = this.roundMoney(exps.reduce((s, e) => s + e.amount, 0));
                 const catPaid = this.roundMoney(exps.reduce((s, e) => e.paid ? s + e.amount : s, 0));
                 html += `<div class="summary-block"><div class="summary-block-title">${label} Expenses</div>`;
-                exps.forEach(e => {
+                this.sortedRows(cat, exps).forEach(({ e }) => {
                     html += `<div class="expense-item-row">
                         <span class="name"><span class="tick ${e.paid ? 'paid' : 'unpaid'}">${e.paid ? '●' : '○'}</span>${esc(e.name)}</span>
                         <span class="val">R${e.amount.toFixed(2)}</span>
@@ -1982,6 +2075,7 @@ class BudgetTracker {
             html += `<div class="summary-block"><div class="summary-block-title">Fuel Tracking · ${this.fullMonthName(fuelMonth)}</div>
                 <div class="summary-row"><span class="summary-row-label">Fuel Advance</span><span class="summary-row-value">R${fuelAdvance.toFixed(2)}</span></div>
                 <div class="summary-row"><span class="summary-row-label">Fuel Spent</span><span class="summary-row-value">R${fuelSpent.toFixed(2)}</span></div>
+                ${fs.returned > 0 ? `<div class="summary-row"><span class="summary-row-label">Returned (recon)</span><span class="summary-row-value">R${fs.returned.toFixed(2)}</span></div>` : ''}
                 <div class="summary-row"><span class="summary-row-label">Fuel Remaining (to return)</span><span class="summary-row-value" style="color:var(--amber)">R${fuelRemaining.toFixed(2)}</span></div>
             </div>`;
         }
@@ -1992,6 +2086,9 @@ class BudgetTracker {
     refreshIncomeTable(md) {
         const tbody = $('income-tbody');
         tbody.innerHTML = '';
+        const lo = $('left-over-btn');
+        lo.hidden = this.hasLeftOver(md);
+        lo.textContent = `＋ Left Over from ${this.formatMonthLabel(this.getPreviousMonth(this.data.current_month))}`;
         if (md.income.length === 0) {
             tbody.innerHTML = '<tr><td colspan="2" class="empty-state">No income sources added yet</td></tr>';
             return;
@@ -1999,7 +2096,7 @@ class BudgetTracker {
         md.income.forEach((inc, i) => {
             const row = tbody.insertRow();
             row.addEventListener('click', () => this.editIncome(i));
-            row.insertCell(0).textContent = inc.source;
+            row.insertCell(0).innerHTML = esc(inc.source) + (inc.fuel_month ? '<span class="muted-tag">linked to Fuel tab</span>' : '');
             const c = row.insertCell(1);
             c.innerHTML = `<span class="amount positive">R${inc.amount.toFixed(2)}</span>`;
             c.style.textAlign = 'right';
@@ -2007,14 +2104,15 @@ class BudgetTracker {
     }
 
     refreshFuelSection(md) {
+        const fuelMonth = this.fuelMonthFor(this.data.current_month);
+        const st = this.fuelStats(fuelMonth);
         const adv = md.fuel_advance || 0;
         $('fuel-advance').value = adv;
-        const fuelMonth = this.fuelMonthFor(this.data.current_month);
         $('fuel-month-label').textContent = ' · ' + this.fullMonthName(fuelMonth);
 
-        const purchases = this.fuelPurchasesFor(fuelMonth);
-        const spent = this.fuelSpentFor(fuelMonth);
-        const remaining = this.roundMoney(Math.max(0, adv - spent));
+        const purchases = st.list;
+        const spent = st.spent;
+        const remaining = st.remaining;
         const pct = adv > 0 ? Math.min((spent / adv) * 100, 100) : 0;
         const barClass = pct > 90 ? 'danger' : pct > 70 ? 'warning' : '';
 
@@ -2030,8 +2128,23 @@ class BudgetTracker {
             <div class="stat-card">
                 <div class="stat-label">Remaining</div>
                 <div class="stat-value green">R${remaining.toFixed(2)}</div>
+                ${st.returned > 0 ? `<div class="stat-sub">After R${st.returned.toFixed(2)} returned</div>` : ''}
             </div>
         `;
+
+        // Recon: offer to return the surplus, or show that it has been returned
+        const surplus = this.roundMoney(adv - spent);
+        let recon = '';
+        if (st.recons.length) {
+            const last = st.recons[st.recons.length - 1].e;
+            const off = this.roundMoney(surplus - st.returned);
+            recon = `<div class="balance-result success">✓ Returned R${st.returned.toFixed(2)} on ${esc(DateFmt.fmtDate(last.date))}</div>` +
+                (Math.abs(off) >= 0.01 ? `<div class="balance-result warning">Advance minus spent is now R${surplus.toFixed(2)}, so the recon is off by R${Math.abs(off).toFixed(2)}. Tap the recon to adjust it.</div>` : '');
+        } else if (adv > 0 && surplus > 0) {
+            recon = `<button class="btn btn-primary" id="return-surplus-btn" style="margin-top:14px;width:100%;justify-content:center">Return surplus · R${surplus.toFixed(2)}</button>`;
+        }
+        $('fuel-recon-section').innerHTML = recon;
+        if ($('return-surplus-btn')) $('return-surplus-btn').addEventListener('click', () => this.returnFuelSurplus());
 
         const tbody = $('fuel-tbody');
         tbody.innerHTML = '';
@@ -2041,7 +2154,7 @@ class BudgetTracker {
         purchases.forEach(p => {
             const row = tbody.insertRow();
             row.addEventListener('click', () => this.editFuelPurchase(p));
-            row.insertCell(0).innerHTML = esc(p.e.name) + (p.cat === 'fuel' ? '<span class="muted-tag">tracker only</span>' : '');
+            row.insertCell(0).innerHTML = esc(p.e.name) + (p.cat === 'fuel' ? '<span class="muted-tag">tracker only</span>' : p.e.recon ? '<span class="muted-tag">returned</span>' : '');
             const c = row.insertCell(1);
             c.innerHTML = `<span class="amount">R${p.e.amount.toFixed(2)}</span>`;
             c.style.textAlign = 'right';
@@ -2080,10 +2193,12 @@ class BudgetTracker {
             if (exps.length === 0) {
                 html += `<tr><td colspan="4" class="empty-state">No expenses yet</td></tr>`;
             } else {
-                exps.forEach((e, i) => {
+                this.sortedRows(cat, exps).forEach(({ e, i }) => {
+                    const tag = cat !== 'fuel_spend' ? ''
+                        : e.recon ? 'returned'
+                        : e.fuel_month && e.fuel_month !== (e.date || '').slice(0, 7) ? `${this.fullMonthName(e.fuel_month)} fuel` : '';
                     html += `<tr data-index="${i}" class="expense-row">
-                        <td>${esc(e.name)}${cat === 'fuel_spend' && e.fuel_month && e.fuel_month !== (e.date || '').slice(0, 7)
-                            ? `<span class="muted-tag">${this.fullMonthName(e.fuel_month)} fuel</span>` : ''}</td>
+                        <td>${esc(e.name)}${tag ? `<span class="muted-tag">${esc(tag)}</span>` : ''}</td>
                         <td style="text-align:right"><span class="amount">R${e.amount.toFixed(2)}</span></td>
                         <td>${usesDay.includes(cat) ? esc(e.day || 1) : esc(DateFmt.fmtDate(e.date))}</td>
                         <td><span class="badge toggle ${e.paid ? 'badge-paid' : 'badge-unpaid'}" title="Tap to mark ${e.paid ? 'unpaid' : 'paid'}">${e.paid ? 'Paid' : 'Unpaid'}</span></td>
@@ -2155,11 +2270,13 @@ class BudgetTracker {
         btn.hidden = !onDelete;
     }
 
-    showIncomeDialog(title, data, callback, onDelete) {
+    // hint: optional note shown under the fields
+    showIncomeDialog(title, data, callback, onDelete, hint) {
         $('modal-title').textContent = title;
         $('modal-body').innerHTML = `
             <div class="form-group"><label>Source</label><input type="text" id="dialog-source" value="${esc(data ? data.source : '')}"></div>
             <div class="form-group"><label>Amount (R)</label><input type="number" id="dialog-amount" step="0.01" min="0" value="${esc(data ? data.amount : '')}"></div>
+            ${hint ? `<div class="settings-note">${esc(hint)}</div>` : ''}
         `;
         this.setupModalOk(() => {
             const source = $('dialog-source').value.trim();
