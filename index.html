@@ -311,8 +311,21 @@
 
         tbody tr { cursor: pointer; transition: var(--transition); }
         tbody tr:hover { background: var(--surface-2); }
-        tbody tr.selected { background: var(--accent-dim); }
         tbody tr:last-child td { border-bottom: none; }
+
+        /* List panels: header (title, total, + Add) stays in view while scrolling */
+        .panel-header.sticky {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background: var(--surface);
+            margin: -20px -20px 12px;
+            padding: 14px 20px 12px;
+            border-bottom: 1px solid var(--border);
+            border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+        }
+
+        .muted-tag { font-size: 10.5px; color: var(--text-muted); margin-left: 6px; }
 
         .amount { font-family: var(--mono); font-size: 13px; font-weight: 500; }
         .amount.positive { color: var(--green); }
@@ -329,6 +342,8 @@
 
         .badge-paid { background: var(--green-dim); color: var(--green); }
         .badge-unpaid { background: var(--red-dim); color: var(--red); }
+        .badge.toggle { cursor: pointer; border: 1px solid transparent; padding: 4px 10px; }
+        .badge.toggle:hover { border-color: currentColor; }
 
         /* Stat cards */
         .stat-grid {
@@ -710,6 +725,7 @@
             .panel-header { flex-direction: column; align-items: flex-start; gap: 10px; }
             .panel-actions { flex-wrap: wrap; width: 100%; }
             .panel-actions .btn { flex: 1; text-align: center; justify-content: center; min-width: 0; }
+            .panel-header.sticky { margin: -14px -14px 12px; padding: 12px 14px; }
 
             .sub-tabs { gap: 2px; }
             .sub-tab { padding: 6px 10px; font-size: 11.5px; }
@@ -966,12 +982,10 @@
                     <div class="page-title">Income</div>
                 </div>
                 <div class="panel">
-                    <div class="panel-header">
+                    <div class="panel-header sticky">
                         <div class="panel-title">Income Sources</div>
                         <div class="panel-actions">
                             <button class="btn btn-primary btn-sm" id="add-income-btn">＋ Add</button>
-                            <button class="btn btn-sm" id="edit-income-btn">Edit</button>
-                            <button class="btn btn-danger btn-sm" id="delete-income-btn">Delete</button>
                         </div>
                     </div>
                     <div class="table-wrap">
@@ -995,6 +1009,7 @@
                     <button class="sub-tab" data-category="subscriptions">Subscriptions</button>
                     <button class="sub-tab" data-category="international_bank">Intl Bank</button>
                     <button class="sub-tab" data-category="ad_hoc">Ad Hoc</button>
+                    <button class="sub-tab" data-category="fuel_spend" data-fuel-only hidden>Fuel</button>
                 </div>
 
                 <div id="expense-panes">
@@ -1003,13 +1018,14 @@
                     <div id="subscriptions-expense" class="expense-pane"></div>
                     <div id="international_bank-expense" class="expense-pane"></div>
                     <div id="ad_hoc-expense" class="expense-pane"></div>
+                    <div id="fuel_spend-expense" class="expense-pane" data-fuel-only hidden></div>
                 </div>
             </div>
 
             <!-- FUEL TAB (optional) -->
             <div id="fuel-tab" class="tab-pane" data-fuel-only hidden>
                 <div class="page-header">
-                    <div class="page-title">Fuel Advance</div>
+                    <div class="page-title">Fuel Advance<span id="fuel-month-label" style="color:var(--text-muted);font-weight:500"></span></div>
                 </div>
 
                 <div class="stat-grid" id="fuel-stat-grid"></div>
@@ -1026,18 +1042,16 @@
                 </div>
 
                 <div class="panel">
-                    <div class="panel-header">
+                    <div class="panel-header sticky">
                         <div class="panel-title">Fuel Purchases</div>
                         <div class="panel-actions">
                             <button class="btn btn-primary btn-sm" id="add-fuel-btn">＋ Add</button>
-                            <button class="btn btn-sm" id="edit-fuel-btn">Edit</button>
-                            <button class="btn btn-danger btn-sm" id="delete-fuel-btn">Delete</button>
-                            <button class="btn btn-sm" id="toggle-fuel-paid-btn">Toggle Paid</button>
                         </div>
                     </div>
+                    <div class="settings-note" style="margin-bottom:8px">Fuel purchases paid from this month's advance, taken from Expenses → Fuel. Adding here files the purchase under the pay period its date falls in.</div>
                     <div class="table-wrap">
                         <table>
-                            <thead><tr><th>Description</th><th style="text-align:right">Amount</th><th>Date</th><th>Status</th></tr></thead>
+                            <thead><tr><th>Description</th><th style="text-align:right">Amount</th><th>Date</th></tr></thead>
                             <tbody id="fuel-tbody"></tbody>
                         </table>
                     </div>
@@ -1061,6 +1075,7 @@
             <div class="modal-title" id="modal-title">Dialog</div>
             <div class="modal-form" id="modal-body"></div>
             <div class="modal-footer">
+                <button class="btn btn-danger" id="modal-delete-btn" style="margin-right:auto" hidden>Delete</button>
                 <button class="btn" id="modal-cancel-btn">Cancel</button>
                 <button class="btn btn-primary" id="modal-ok-btn">OK</button>
             </div>
@@ -1082,6 +1097,19 @@
                     <button type="button" data-theme-val="light">Light</button>
                 </div>
                 <div class="settings-note" style="margin-top:8px">Saved on this device only.</div>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-title">Budget period</div>
+                <div class="seg" id="period-seg">
+                    <button type="button" data-period="calendar">Calendar month</button>
+                    <button type="button" data-period="mid">Mid-month</button>
+                </div>
+                <div class="form-row" id="period-day-row" style="margin:12px 0 0">
+                    <span class="form-label">Period starts on day</span>
+                    <input type="number" class="form-input" id="period-start-day" min="2" max="28" step="1" style="width:90px">
+                </div>
+                <div class="settings-note" style="margin-top:8px">Mid-month periods are named by the two months they span, e.g. Dec–Jan. The app opens on the period that contains today.</div>
             </div>
 
             <div class="settings-section">
@@ -1182,7 +1210,8 @@ const DateFmt = (() => {
    ═════════════════════════════════════════════════════════════ */
 /* SYNC_CORE_START */
 const SyncCore = (() => {
-    const CATS = ['fixed', 'flexible', 'subscriptions', 'international_bank', 'ad_hoc', 'fuel'];
+    // fuel = old tracker-only purchases; fuel_spend = real fuel spending (counts as an expense)
+    const CATS = ['fixed', 'flexible', 'subscriptions', 'international_bank', 'ad_hoc', 'fuel_spend', 'fuel'];
     const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
     class SyncError extends Error {
@@ -1387,6 +1416,7 @@ class BudgetTracker {
         this._lastSyncEnd = 0;
 
         this.loadData();
+        this.data.current_month = this.getTodayPeriod();   // always open on today's period
         this.initializeCurrentMonth();
         this.setupEventListeners();
         this.applyTheme(this.getTheme());
@@ -1412,7 +1442,49 @@ class BudgetTracker {
         return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
     }
 
-    formatMonthLabel(key) { return DateFmt.fmtMonth(key); }
+    /* ─── Budget period (calendar month or mid-month) ─── */
+    // 1 = calendar month; 2-28 = period starts on that day, keyed by the month it starts in
+    periodStartDay() {
+        const d = parseInt((this.data.settings || {}).period_start_day, 10);
+        return d >= 2 && d <= 28 ? d : 1;
+    }
+
+    setPeriodStartDay(day) {
+        this.data.settings = Object.assign({}, this.data.settings, { period_start_day: day, updated_at: Date.now() });
+        this.refreshDisplay();
+        this.saveData();
+    }
+
+    // The period containing today: before the start day we are still in last month's period
+    getTodayPeriod() {
+        const key = this.getCurrentMonth();
+        return new Date().getDate() < this.periodStartDay() ? this.getPreviousMonth(key) : key;
+    }
+
+    // "Dec 2026" (calendar) or "Dec–Jan 2026/27" / "Jan–Feb 2027" (mid-month)
+    formatMonthLabel(key) {
+        const m = /^(\d{4})-(\d{2})$/.exec(key || '');
+        if (!m) return key || '';
+        const N = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const y = +m[1], mo = +m[2];
+        if (this.periodStartDay() === 1) return `${N[mo - 1]} ${y}`;
+        const ny = mo === 12 ? y + 1 : y;
+        return `${N[mo - 1]}–${N[mo % 12]} ${ny === y ? y : `${y}/${String(ny).slice(2)}`}`;
+    }
+
+    fullMonthName(key) {
+        const mo = +String(key || '').slice(5, 7);
+        return ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+            'September', 'October', 'November', 'December'][mo - 1] || '';
+    }
+
+    applyPeriodControls() {
+        const day = this.periodStartDay();
+        document.querySelectorAll('#period-seg button').forEach(b =>
+            b.classList.toggle('active', b.dataset.period === (day === 1 ? 'calendar' : 'mid')));
+        $('period-day-row').hidden = day === 1;
+        if (day !== 1 && document.activeElement !== $('period-start-day')) $('period-start-day').value = day;
+    }
 
     initializeMonth(monthKey) {
         const prev = this.data.months[this.getPreviousMonth(monthKey)];
@@ -1436,7 +1508,7 @@ class BudgetTracker {
 
     setCurrentMonth(key) {
         this.data.current_month = key;
-        try { localStorage.setItem('budgetCurrentMonth', key); } catch (e) {}
+        this._userPickedMonth = true;
     }
 
     md() { return this.data.months[this.data.current_month]; }
@@ -1444,8 +1516,8 @@ class BudgetTracker {
     roundMoney(v) { return Math.round(v * 100) / 100; }
 
     /* Every user edit goes through commit(): stamps the month, redraws, saves, syncs. */
-    commit() {
-        const md = this.md();
+    commit(key = this.data.current_month) {
+        const md = this.data.months[key];
         if (md) md.updated_at = Date.now();
         this.refreshDisplay();
         this.saveData();
@@ -1457,7 +1529,7 @@ class BudgetTracker {
         if (typeof s.fuel_enabled === 'boolean') return s.fuel_enabled;
         // Not chosen yet: on if there is any fuel data, off otherwise
         return Object.values(this.data.months).some(m =>
-            (m.fuel_advance || 0) > 0 || ((m.expenses && m.expenses.fuel) || []).length > 0);
+            (m.fuel_advance || 0) > 0 || m.expenses.fuel.length > 0 || m.expenses.fuel_spend.length > 0);
     }
 
     setFuelEnabled(on) {
@@ -1472,6 +1544,7 @@ class BudgetTracker {
         const toggle = $('fuel-enabled-toggle');
         if (toggle) toggle.checked = on;
         if (!on && $('fuel-tab').classList.contains('active')) this.switchTab('summary');
+        if (!on && $('fuel_spend-expense').classList.contains('active')) this.switchExpenseTab('fixed');
     }
 
     /* ─── Theme (per device) ─── */
@@ -1506,14 +1579,8 @@ class BudgetTracker {
         document.querySelectorAll('.sub-tab').forEach(btn => btn.addEventListener('click', () => this.switchExpenseTab(btn.dataset.category)));
 
         $('add-income-btn').addEventListener('click', () => this.addIncome());
-        $('edit-income-btn').addEventListener('click', () => this.editIncome());
-        $('delete-income-btn').addEventListener('click', () => this.deleteIncome());
-
         $('update-fuel-advance-btn').addEventListener('click', () => this.updateFuelAdvance());
         $('add-fuel-btn').addEventListener('click', () => this.addFuelPurchase());
-        $('edit-fuel-btn').addEventListener('click', () => this.editFuelPurchase());
-        $('delete-fuel-btn').addEventListener('click', () => this.deleteFuelPurchase());
-        $('toggle-fuel-paid-btn').addEventListener('click', () => this.toggleFuelPaid());
 
         $('check-balance-btn').addEventListener('click', () => this.checkBalance());
 
@@ -1527,6 +1594,17 @@ class BudgetTracker {
         ['settings-btn', 'settings-btn-mobile'].forEach(id => $(id).addEventListener('click', () => this.openSettings()));
         $('settings-close-btn').addEventListener('click', () => this.closeSettings());
         $('settings-overlay').addEventListener('click', e => { if (e.target.id === 'settings-overlay') this.closeSettings(); });
+
+        document.querySelectorAll('#period-seg button').forEach(b => b.addEventListener('click', () => {
+            const wantMid = b.dataset.period === 'mid';
+            if (wantMid === (this.periodStartDay() !== 1)) return;
+            this.setPeriodStartDay(wantMid ? (parseInt($('period-start-day').value, 10) || 15) : 1);
+        }));
+        $('period-start-day').addEventListener('change', e => {
+            const d = parseInt(e.target.value, 10);
+            if (!(d >= 2 && d <= 28)) { alert('Start day must be between 2 and 28'); e.target.value = this.periodStartDay(); return; }
+            this.setPeriodStartDay(d);
+        });
 
         $('fuel-enabled-toggle').addEventListener('change', e => {
             const on = e.target.checked;
@@ -1558,7 +1636,9 @@ class BudgetTracker {
 
     /* ─── Month management ─── */
     addNewMonth() {
-        const input = prompt('Enter month (MM/YYYY):');
+        const input = prompt(this.periodStartDay() === 1
+            ? 'Enter month (MM/YYYY):'
+            : 'Enter the month the period starts in (MM/YYYY), e.g. 12/2026 for Dec–Jan:');
         if (input === null || input.trim() === '') return;
         const key = DateFmt.parseMonth(input);
         if (!key) return alert('Invalid month. Use MM/YYYY, for example 03/2026');
@@ -1594,22 +1674,33 @@ class BudgetTracker {
         });
     }
 
-    editIncome() {
-        const idx = this.getSelectedRowIndex('income-tbody');
-        if (idx === null) return alert('Select an income source first');
-        this.showIncomeDialog('Edit Income', this.md().income[idx], result => {
-            this.md().income[idx] = result;
-            this.commit();
-        });
+    /*
+     * Points at one entry for an edit dialog. A background sync can replace a month while the
+     * dialog is open, so the entry is looked up again (by identity) when saving or deleting.
+     */
+    entryRef(bucket, getList, idx) {
+        const list = () => { const m = this.data.months[bucket]; return m ? getList(m) : []; };
+        const entry = list()[idx];
+        const index = () => {
+            const i = list().indexOf(entry);
+            if (i < 0) alert('This list was just updated by a sync. Please open the entry again.');
+            return i;
+        };
+        return { bucket, entry, list, index };
     }
 
-    deleteIncome() {
-        const idx = this.getSelectedRowIndex('income-tbody');
-        if (idx === null) return alert('Select an income source first');
-        if (confirm('Delete this income source?')) {
-            this.md().income.splice(idx, 1);
-            this.commit();
-        }
+    editIncome(idx) {
+        const r = this.entryRef(this.data.current_month, m => m.income, idx);
+        this.showIncomeDialog('Edit Income', r.entry, result => {
+            const i = r.index(); if (i < 0) return;
+            r.list()[i] = result;
+            this.commit(r.bucket);
+        }, () => {
+            if (!confirm('Delete this income source?')) return false;
+            const i = r.index(); if (i < 0) return;
+            r.list().splice(i, 1);
+            this.commit(r.bucket);
+        });
     }
 
     /* ─── Fuel ─── */
@@ -1620,88 +1711,120 @@ class BudgetTracker {
         this.commit();
     }
 
-    // Returns true if OK to proceed (within advance, or the user accepted the overspend)
-    confirmFuelOverspend(excludeIdx, amount, what) {
-        const md = this.md();
-        const others = md.expenses.fuel.reduce((s, f, i) => i !== excludeIdx ? s + f.amount : s, 0);
-        const adv = md.fuel_advance || 0;
-        const total = this.roundMoney(others + amount);
+    // Pay-period bucket a date falls in: with mid-month periods, days before the start day
+    // belong to the period that started the previous month.
+    periodKeyForDate(iso) {
+        const key = iso.slice(0, 7);
+        return +iso.slice(8, 10) < this.periodStartDay() ? this.getPreviousMonth(key) : key;
+    }
+
+    /*
+     * Fuel month whose advance a pay period holds. Mid-month: the advance arrives before the month
+     * it covers, so Nov–Dec holds December's advance. Calendar months: the same month.
+     */
+    fuelMonthFor(key) { return this.periodStartDay() === 1 ? key : this.getNextMonth(key); }
+    bucketForFuelMonth(month) { return this.periodStartDay() === 1 ? month : this.getPreviousMonth(month); }
+
+    // Which advance a purchase is charged to: its chosen fuel month, else the month of its date
+    fuelMonthOf(e) { return e.fuel_month || (e.date || '').slice(0, 7); }
+
+    /*
+     * Fuel tracker list for a fuel month: Fuel expenses charged to that month, from whichever
+     * pay period they are filed in, plus old tracker-only entries kept with that month's advance.
+     */
+    fuelPurchasesFor(monthKey) {
+        const list = [];
+        Object.keys(this.data.months).forEach(k => {
+            this.data.months[k].expenses.fuel_spend.forEach((e, idx) => {
+                if (this.fuelMonthOf(e) === monthKey) list.push({ e, bucket: k, cat: 'fuel_spend', idx });
+            });
+        });
+        const ownKey = this.bucketForFuelMonth(monthKey), own = this.data.months[ownKey];
+        if (own) own.expenses.fuel.forEach((e, idx) => list.push({ e, bucket: ownKey, cat: 'fuel', idx }));
+        return list.sort((a, b) => (a.e.date || '').localeCompare(b.e.date || ''));
+    }
+
+    fuelSpentFor(monthKey, skip) {
+        return this.roundMoney(this.fuelPurchasesFor(monthKey).reduce((s, p) => p.e === skip ? s : s + p.e.amount, 0));
+    }
+
+    // True if OK to save: fuel tracking off, no advance set, within the advance, or the user accepts the overspend.
+    // skip = the entry being edited, so its old amount is not counted twice.
+    confirmFuelOverspend(result, skip) {
+        const month = this.fuelMonthOf(result);
+        if (!this.fuelEnabled() || !month) return true;
+        const adv = (this.data.months[this.bucketForFuelMonth(month)] || {}).fuel_advance || 0;
+        if (adv <= 0) return true;
+        const others = this.fuelSpentFor(month, skip);
+        const total = this.roundMoney(others + result.amount);
         if (total <= adv) return true;
         return confirm(
-            `${what} would exceed your fuel advance.\n\n` +
+            `This would exceed your ${this.fullMonthName(month)} fuel advance.\n\n` +
             `Other fuel purchases: R${others.toFixed(2)}\n` +
-            `This purchase: R${amount.toFixed(2)}\n` +
+            `This purchase: R${result.amount.toFixed(2)}\n` +
             `Fuel advance: R${adv.toFixed(2)}\n` +
             `Overspend: R${this.roundMoney(total - adv).toFixed(2)}\n\n` +
             'Proceed anyway?'
         );
     }
 
+    // Added from the Fuel tab: filed as a Fuel expense in the pay period its date falls in
     addFuelPurchase() {
         this.showExpenseDialog('Add Fuel Purchase', null, result => {
-            if (!this.confirmFuelOverspend(-1, result.amount, 'This purchase')) return false;
-            this.md().expenses.fuel.push(result);
-            this.commit();
-        }, 'fuel');
+            if (!this.confirmFuelOverspend(result)) return false;
+            const key = this.periodKeyForDate(result.date);
+            if (!this.data.months[key]) this.initializeMonth(key);
+            this.data.months[key].expenses.fuel_spend.push(result);
+            this.commit(key);
+        }, 'fuel_spend', null, { fuelMonth: this.fuelMonthFor(this.data.current_month) });
     }
 
-    editFuelPurchase() {
-        const idx = this.getSelectedRowIndex('fuel-tbody');
-        if (idx === null) return alert('Select a fuel purchase first');
-        this.showExpenseDialog('Edit Fuel Purchase', this.md().expenses.fuel[idx], result => {
-            if (!this.confirmFuelOverspend(idx, result.amount, 'This edit')) return false;
-            this.md().expenses.fuel[idx] = result;
-            this.commit();
-        }, 'fuel');
-    }
-
-    deleteFuelPurchase() {
-        const idx = this.getSelectedRowIndex('fuel-tbody');
-        if (idx === null) return alert('Select a fuel purchase first');
-        if (confirm('Delete this fuel purchase?')) {
-            this.md().expenses.fuel.splice(idx, 1);
-            this.commit();
-        }
-    }
-
-    toggleFuelPaid() {
-        const idx = this.getSelectedRowIndex('fuel-tbody');
-        if (idx === null) return alert('Select a fuel purchase first');
-        const f = this.md().expenses.fuel[idx];
-        f.paid = !f.paid;
-        this.commit();
+    editFuelPurchase(p) {
+        if (p.cat === 'fuel_spend') return this.editExpense('fuel_spend', p.idx, p.bucket);
+        // Old tracker-only entry
+        const r = this.entryRef(p.bucket, m => m.expenses.fuel, p.idx);
+        this.showExpenseDialog('Edit Fuel Purchase (tracker only)', r.entry, result => {
+            if (!this.confirmFuelOverspend(result, r.entry)) return false;
+            const i = r.index(); if (i < 0) return;
+            r.list()[i] = result;
+            this.commit(r.bucket);
+        }, 'fuel', () => {
+            if (!confirm('Delete this fuel purchase?')) return false;
+            const i = r.index(); if (i < 0) return;
+            r.list().splice(i, 1);
+            this.commit(r.bucket);
+        });
     }
 
     /* ─── Expenses ─── */
     addExpense(cat) {
-        this.showExpenseDialog('Add Expense', null, result => {
+        const isFuel = cat === 'fuel_spend';
+        this.showExpenseDialog(isFuel ? 'Add Fuel Purchase' : 'Add Expense', null, result => {
+            if (isFuel && !this.confirmFuelOverspend(result)) return false;
             this.md().expenses[cat].push(result);
             this.commit();
         }, cat);
     }
 
-    editExpense(cat) {
-        const idx = this.getSelectedRowIndex(`${cat}-tbody`);
-        if (idx === null) return alert('Select an expense first');
-        this.showExpenseDialog('Edit Expense', this.md().expenses[cat][idx], result => {
-            this.md().expenses[cat][idx] = result;
-            this.commit();
-        }, cat);
+    editExpense(cat, idx, bucket = this.data.current_month) {
+        const isFuel = cat === 'fuel_spend';
+        const r = this.entryRef(bucket, m => m.expenses[cat], idx);
+        this.showExpenseDialog(isFuel ? 'Edit Fuel Purchase' : 'Edit Expense', r.entry, result => {
+            if (isFuel && !this.confirmFuelOverspend(result, r.entry)) return false;
+            const i = r.index(); if (i < 0) return;
+            r.list()[i] = result;
+            this.commit(r.bucket);
+        }, cat, () => {
+            if (!confirm('Delete this expense?')) return false;
+            const i = r.index(); if (i < 0) return;
+            r.list().splice(i, 1);
+            this.commit(r.bucket);
+        });
     }
 
-    deleteExpense(cat) {
-        const idx = this.getSelectedRowIndex(`${cat}-tbody`);
-        if (idx === null) return alert('Select an expense first');
-        if (confirm('Delete this expense?')) {
-            this.md().expenses[cat].splice(idx, 1);
-            this.commit();
-        }
-    }
-
-    toggleExpensePaid(cat) {
-        const idx = this.getSelectedRowIndex(`${cat}-tbody`);
-        if (idx === null) return alert('Select an expense first');
+    toggleExpensePaid(cat, idx) {
         const e = this.md().expenses[cat][idx];
+        if (!e) return;
         e.paid = !e.paid;
         this.commit();
     }
@@ -1742,6 +1865,7 @@ class BudgetTracker {
     /* ─── Rendering ─── */
     refreshDisplay() {
         this.updateMonthSelectors();
+        this.applyPeriodControls();
         this.applyFuelVisibility();
         const md = this.md();
         if (!md) return;
@@ -1773,7 +1897,8 @@ class BudgetTracker {
 
         const totalIncome = this.roundMoney(md.income.reduce((s, i) => s + i.amount, 0));
         const fuelAdvance = md.fuel_advance || 0;
-        const fuelSpent = this.roundMoney(md.expenses.fuel.reduce((s, f) => s + f.amount, 0));
+        const fuelMonth = this.fuelMonthFor(this.data.current_month);
+        const fuelSpent = this.fuelSpentFor(fuelMonth);
         const fuelRemaining = this.roundMoney(Math.max(0, fuelAdvance - fuelSpent));
 
         let totalExp = 0, paidExp = 0;
@@ -1833,7 +1958,7 @@ class BudgetTracker {
             html += `</div>`;
         }
 
-        const catNames = { fixed: 'Fixed', flexible: 'Flexible', subscriptions: 'Subscriptions', international_bank: 'International Bank', ad_hoc: 'Ad Hoc' };
+        const catNames = { fixed: 'Fixed', flexible: 'Flexible', subscriptions: 'Subscriptions', international_bank: 'International Bank', ad_hoc: 'Ad Hoc', fuel_spend: 'Fuel' };
         for (const [cat, label] of Object.entries(catNames)) {
             const exps = md.expenses[cat];
             if (exps.length > 0) {
@@ -1854,7 +1979,7 @@ class BudgetTracker {
         }
 
         if (fuelOn) {
-            html += `<div class="summary-block"><div class="summary-block-title">Fuel Tracking</div>
+            html += `<div class="summary-block"><div class="summary-block-title">Fuel Tracking · ${this.fullMonthName(fuelMonth)}</div>
                 <div class="summary-row"><span class="summary-row-label">Fuel Advance</span><span class="summary-row-value">R${fuelAdvance.toFixed(2)}</span></div>
                 <div class="summary-row"><span class="summary-row-label">Fuel Spent</span><span class="summary-row-value">R${fuelSpent.toFixed(2)}</span></div>
                 <div class="summary-row"><span class="summary-row-label">Fuel Remaining (to return)</span><span class="summary-row-value" style="color:var(--amber)">R${fuelRemaining.toFixed(2)}</span></div>
@@ -1873,8 +1998,7 @@ class BudgetTracker {
         }
         md.income.forEach((inc, i) => {
             const row = tbody.insertRow();
-            row.dataset.index = i;
-            row.addEventListener('click', () => this.selectRow(row));
+            row.addEventListener('click', () => this.editIncome(i));
             row.insertCell(0).textContent = inc.source;
             const c = row.insertCell(1);
             c.innerHTML = `<span class="amount positive">R${inc.amount.toFixed(2)}</span>`;
@@ -1885,8 +2009,11 @@ class BudgetTracker {
     refreshFuelSection(md) {
         const adv = md.fuel_advance || 0;
         $('fuel-advance').value = adv;
+        const fuelMonth = this.fuelMonthFor(this.data.current_month);
+        $('fuel-month-label').textContent = ' · ' + this.fullMonthName(fuelMonth);
 
-        const spent = this.roundMoney(md.expenses.fuel.reduce((s, f) => s + f.amount, 0));
+        const purchases = this.fuelPurchasesFor(fuelMonth);
+        const spent = this.fuelSpentFor(fuelMonth);
         const remaining = this.roundMoney(Math.max(0, adv - spent));
         const pct = adv > 0 ? Math.min((spent / adv) * 100, 100) : 0;
         const barClass = pct > 90 ? 'danger' : pct > 70 ? 'warning' : '';
@@ -1908,19 +2035,17 @@ class BudgetTracker {
 
         const tbody = $('fuel-tbody');
         tbody.innerHTML = '';
-        if (md.expenses.fuel.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No fuel purchases yet</td></tr>';
+        if (purchases.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="3" class="empty-state">No fuel purchases this month</td></tr>';
         }
-        md.expenses.fuel.forEach((f, i) => {
+        purchases.forEach(p => {
             const row = tbody.insertRow();
-            row.dataset.index = i;
-            row.addEventListener('click', () => this.selectRow(row));
-            row.insertCell(0).textContent = f.name;
+            row.addEventListener('click', () => this.editFuelPurchase(p));
+            row.insertCell(0).innerHTML = esc(p.e.name) + (p.cat === 'fuel' ? '<span class="muted-tag">tracker only</span>' : '');
             const c = row.insertCell(1);
-            c.innerHTML = `<span class="amount">R${f.amount.toFixed(2)}</span>`;
+            c.innerHTML = `<span class="amount">R${p.e.amount.toFixed(2)}</span>`;
             c.style.textAlign = 'right';
-            row.insertCell(2).textContent = DateFmt.fmtDate(f.date);
-            row.insertCell(3).innerHTML = `<span class="badge ${f.paid ? 'badge-paid' : 'badge-unpaid'}">${f.paid ? 'Paid' : 'Unpaid'}</span>`;
+            row.insertCell(2).textContent = DateFmt.fmtDate(p.e.date);
         });
 
         $('fuel-bar-section').innerHTML = adv > 0 ? `
@@ -1932,8 +2057,8 @@ class BudgetTracker {
     }
 
     refreshExpenseTables(md) {
-        const cats = ['fixed', 'flexible', 'subscriptions', 'international_bank', 'ad_hoc'];
-        const catLabels = { fixed: 'Fixed Expenses', flexible: 'Flexible Expenses', subscriptions: 'Subscriptions', international_bank: 'International Bank Fees', ad_hoc: 'Ad Hoc Expenses' };
+        const cats = ['fixed', 'flexible', 'subscriptions', 'international_bank', 'ad_hoc', 'fuel_spend'];
+        const catLabels = { fixed: 'Fixed Expenses', flexible: 'Flexible Expenses', subscriptions: 'Subscriptions', international_bank: 'International Bank Fees', ad_hoc: 'Ad Hoc Expenses', fuel_spend: 'Fuel Purchases' };
         const usesDay = ['fixed', 'flexible', 'subscriptions'];
 
         cats.forEach(cat => {
@@ -1942,13 +2067,10 @@ class BudgetTracker {
             const catTotal = this.roundMoney(exps.reduce((s, e) => s + e.amount, 0));
 
             let html = `<div class="panel">
-                <div class="panel-header">
+                <div class="panel-header sticky">
                     <div class="panel-title">${catLabels[cat]}<span style="color:var(--text-muted);font-weight:400;font-size:12px;margin-left:8px">R${catTotal.toFixed(2)}</span></div>
                     <div class="panel-actions">
                         <button class="btn btn-primary btn-sm add-expense-btn">＋ Add</button>
-                        <button class="btn btn-sm edit-expense-btn">Edit</button>
-                        <button class="btn btn-danger btn-sm delete-expense-btn">Delete</button>
-                        <button class="btn btn-sm toggle-expense-paid-btn">Toggle Paid</button>
                     </div>
                 </div>
                 <div class="table-wrap"><table>
@@ -1960,10 +2082,11 @@ class BudgetTracker {
             } else {
                 exps.forEach((e, i) => {
                     html += `<tr data-index="${i}" class="expense-row">
-                        <td>${esc(e.name)}</td>
+                        <td>${esc(e.name)}${cat === 'fuel_spend' && e.fuel_month && e.fuel_month !== (e.date || '').slice(0, 7)
+                            ? `<span class="muted-tag">${this.fullMonthName(e.fuel_month)} fuel</span>` : ''}</td>
                         <td style="text-align:right"><span class="amount">R${e.amount.toFixed(2)}</span></td>
                         <td>${usesDay.includes(cat) ? esc(e.day || 1) : esc(DateFmt.fmtDate(e.date))}</td>
-                        <td><span class="badge ${e.paid ? 'badge-paid' : 'badge-unpaid'}">${e.paid ? 'Paid' : 'Unpaid'}</span></td>
+                        <td><span class="badge toggle ${e.paid ? 'badge-paid' : 'badge-unpaid'}" title="Tap to mark ${e.paid ? 'unpaid' : 'paid'}">${e.paid ? 'Paid' : 'Unpaid'}</span></td>
                     </tr>`;
                 });
             }
@@ -1971,11 +2094,15 @@ class BudgetTracker {
             html += `</tbody></table></div></div>`;
             pane.innerHTML = html;
 
-            pane.querySelectorAll('.expense-row').forEach(row => row.addEventListener('click', () => this.selectRow(row)));
+            pane.querySelectorAll('.expense-row').forEach(row => {
+                const i = +row.dataset.index;
+                row.addEventListener('click', () => this.editExpense(cat, i));
+                row.querySelector('.badge.toggle').addEventListener('click', ev => {
+                    ev.stopPropagation();   // toggle only, don't open the edit dialog
+                    this.toggleExpensePaid(cat, i);
+                });
+            });
             pane.querySelector('.add-expense-btn').addEventListener('click', () => this.addExpense(cat));
-            pane.querySelector('.edit-expense-btn').addEventListener('click', () => this.editExpense(cat));
-            pane.querySelector('.delete-expense-btn').addEventListener('click', () => this.deleteExpense(cat));
-            pane.querySelector('.toggle-expense-paid-btn').addEventListener('click', () => this.toggleExpensePaid(cat));
         });
     }
 
@@ -2008,28 +2135,27 @@ class BudgetTracker {
         $('update-savings-btn').addEventListener('click', () => this.updateAccount('savings'));
     }
 
-    /* ─── Row selection ─── */
-    selectRow(row) {
-        row.parentElement.querySelectorAll('tr').forEach(r => r.classList.remove('selected'));
-        row.classList.add('selected');
-    }
-
-    getSelectedRowIndex(tbodyId) {
-        const tbody = $(tbodyId);
-        if (!tbody) return null;
-        const sel = tbody.querySelector('tr.selected');
-        return sel ? parseInt(sel.dataset.index) : null;
-    }
-
     /* ─── Dialogs ─── */
-    setupModalOk(handler) {
-        const okBtn = $('modal-ok-btn');
-        const newBtn = okBtn.cloneNode(true);
-        okBtn.parentNode.replaceChild(newBtn, okBtn);
-        newBtn.addEventListener('click', handler);
+    // Swap a footer button for a fresh copy so handlers from the previous dialog are dropped
+    rebindModalButton(id, handler) {
+        const old = $(id);
+        const btn = old.cloneNode(true);
+        old.parentNode.replaceChild(btn, old);
+        if (handler) btn.addEventListener('click', handler);
+        return btn;
     }
 
-    showIncomeDialog(title, data, callback) {
+    setupModalOk(handler) { this.rebindModalButton('modal-ok-btn', handler); }
+
+    // onDelete (edit dialogs only) shows the Delete button; it may return false to keep the dialog open
+    setupModalDelete(onDelete) {
+        const btn = this.rebindModalButton('modal-delete-btn', onDelete && (() => {
+            if (onDelete() !== false) this.closeModal();
+        }));
+        btn.hidden = !onDelete;
+    }
+
+    showIncomeDialog(title, data, callback, onDelete) {
         $('modal-title').textContent = title;
         $('modal-body').innerHTML = `
             <div class="form-group"><label>Source</label><input type="text" id="dialog-source" value="${esc(data ? data.source : '')}"></div>
@@ -2040,9 +2166,10 @@ class BudgetTracker {
             const amount = parseFloat($('dialog-amount').value || 0);
             if (!source) return alert('Enter a source');
             if (isNaN(amount) || amount < 0) return alert('Enter a valid amount (not negative)');
-            callback({ source, amount });
+            if (callback({ source, amount }) === false) return;
             this.closeModal();
         });
+        this.setupModalDelete(onDelete);
         $('modal').classList.add('show');
         $('dialog-source').focus();
     }
@@ -2078,10 +2205,24 @@ class BudgetTracker {
     }
 
     /* callback may return false to keep the dialog open */
-    showExpenseDialog(title, data, callback, category) {
+    // Fuel month picker: a few months around today, plus the entry's own month if older
+    fuelMonthFieldHTML(selected) {
+        const months = [];
+        let k = this.getCurrentMonth();
+        for (let i = 0; i < 4; i++) k = this.getPreviousMonth(k);
+        for (let i = 0; i < 6; i++) { months.push(k); k = this.getNextMonth(k); }
+        if (selected && !months.includes(selected)) months.unshift(selected);
+        const opts = months.map(m => `<option value="${m}" ${m === selected ? 'selected' : ''}>${this.fullMonthName(m)} ${m.slice(0, 4)}</option>`).join('');
+        return `<div class="form-group"><label>Fuel month (which advance it is paid from)</label><select id="dialog-fuel-month">${opts}</select></div>`;
+    }
+
+    showExpenseDialog(title, data, callback, category, onDelete, defaults = {}) {
         $('modal-title').textContent = title;
         const usesDay = ['fixed', 'flexible', 'subscriptions'].includes(category);
-        const usesDate = ['international_bank', 'ad_hoc', 'fuel'].includes(category);
+        const usesDate = ['international_bank', 'ad_hoc', 'fuel_spend', 'fuel'].includes(category);
+        const hasPaid = category !== 'fuel';   // old tracker-only entries have no paid status
+        // A new fuel purchase has already been paid at the pump
+        const paidChecked = data ? !!data.paid : category === 'fuel_spend';
 
         let dateField = '';
         if (usesDay) {
@@ -2089,14 +2230,31 @@ class BudgetTracker {
         } else if (usesDate) {
             dateField = this.dateFieldHTML((data && data.date) || DateFmt.todayISO());
         }
+        const isFuelSpend = category === 'fuel_spend';
+        if (isFuelSpend) {
+            const fm = data ? this.fuelMonthOf(data) : (defaults.fuelMonth || DateFmt.todayISO().slice(0, 7));
+            dateField += this.fuelMonthFieldHTML(fm);
+        }
 
         $('modal-body').innerHTML = `
             <div class="form-group"><label>Name</label><input type="text" id="dialog-name" value="${esc(data ? data.name : '')}"></div>
             <div class="form-group"><label>Amount (R)</label><input type="number" id="dialog-amount" step="0.01" min="0" value="${esc(data ? data.amount : '')}"></div>
             ${dateField}
-            <div class="form-group"><label style="display:inline">Paid</label><input type="checkbox" id="dialog-paid" ${data && data.paid ? 'checked' : ''} style="width:auto;margin-left:8px"></div>
+            <div class="form-group" ${hasPaid ? '' : 'hidden'}><label style="display:inline">Paid</label><input type="checkbox" id="dialog-paid" ${paidChecked ? 'checked' : ''} style="width:auto;margin-left:8px"></div>
         `;
         if (usesDate) this.bindDateField();
+        if (isFuelSpend && !data && !defaults.fuelMonth) {
+            // New purchase from Expenses: fuel month follows the date until the user picks one
+            const sel = $('dialog-fuel-month');
+            let touched = false;
+            sel.addEventListener('change', () => { touched = true; });
+            const follow = () => {
+                const iso = DateFmt.parseDMY($('dialog-date').value);
+                if (!touched && iso && sel.querySelector(`option[value="${iso.slice(0, 7)}"]`)) sel.value = iso.slice(0, 7);
+            };
+            $('dialog-date').addEventListener('input', follow);
+            $('dialog-date-native').addEventListener('change', follow);
+        }
 
         this.setupModalOk(() => {
             const name = $('dialog-name').value.trim();
@@ -2104,7 +2262,7 @@ class BudgetTracker {
             const paid = $('dialog-paid').checked;
             if (!name) return alert('Enter a name');
             if (isNaN(amount) || amount < 0) return alert('Enter a valid amount (not negative)');
-            const result = { name, amount, paid };
+            const result = hasPaid ? { name, amount, paid } : { name, amount };
 
             if (usesDay) {
                 const day = parseInt($('dialog-day').value);
@@ -2115,10 +2273,12 @@ class BudgetTracker {
                 if (!iso) return alert('Enter a valid date as dd/mm/yyyy');
                 result.date = iso;
             }
+            if (isFuelSpend) result.fuel_month = $('dialog-fuel-month').value;
 
             if (callback(result) === false) return;
             this.closeModal();
         });
+        this.setupModalDelete(onDelete);
 
         $('modal').classList.add('show');
         $('dialog-name').focus();
@@ -2167,7 +2327,7 @@ class BudgetTracker {
 
                 this.data.months = clean.months;
                 this.data.settings = clean.settings;
-                const cm = /^\d{4}-\d{2}$/.test(imported.current_month || '') ? imported.current_month : this.getCurrentMonth();
+                const cm = /^\d{4}-\d{2}$/.test(imported.current_month || '') ? imported.current_month : this.getTodayPeriod();
                 this.setCurrentMonth(cm);
                 if (!this.data.months[cm]) this.initializeMonth(cm);
                 this.refreshDisplay();
@@ -2200,9 +2360,6 @@ class BudgetTracker {
                 this.data.months = clean.months;
                 this.data.settings = clean.settings;
             }
-            // Selected month is per device. Old saves kept it inside the data blob, so fall back to that.
-            const cm = localStorage.getItem('budgetCurrentMonth') || (saved && saved.current_month);
-            if (/^\d{4}-\d{2}$/.test(cm || '')) this.data.current_month = cm;
         } catch (e) { console.error('Load failed', e); }
     }
 
@@ -2300,6 +2457,8 @@ class BudgetTracker {
             if (!cur || SyncCore.canon(cur) !== SyncCore.canon(merged.months[k])) this.data.months[k] = merged.months[k];
         });
         this.data.settings = merged.settings;
+        // Pulled settings may change the period start day (e.g. first sync on a new device)
+        if (!this._userPickedMonth) this.data.current_month = this.getTodayPeriod();
         this.initializeCurrentMonth();
         this.persistLocal();   // NOT saveData(): that would schedule another sync
         this.refreshDisplay();
