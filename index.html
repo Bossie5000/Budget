@@ -14,7 +14,7 @@
                 var t = localStorage.getItem('budgetTheme') === 'light' ? 'light' : 'dark';
                 document.documentElement.setAttribute('data-theme', t);
                 var m = document.getElementById('meta-theme-color');
-                if (m) m.setAttribute('content', t === 'light' ? '#E9F0EC' : '#1C1F23');
+                if (m) m.setAttribute('content', t === 'light' ? '#EEF0F2' : '#1C1F23');
             } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
         })();
     </script>
@@ -23,7 +23,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..700&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
     <style>
         /* ─── Tokens ─────────────────────────────────────────────
-           Warm slate & brass (dark), sage & brass (light). Amounts stay in the text colour; colour is
+           Warm slate & brass (dark), cool grey & brass (light). Amounts stay in the text colour; colour is
            reserved for money that needs attention (coral) and for
            the one thing you act on next (brass).                   */
         :root {
@@ -66,14 +66,14 @@
         }
 
         :root[data-theme="light"] {
-            --bg: #E9F0EC;
-            --raised: #F7FAF8;
-            --sunk: #DCE6E0;
-            --line: #C6D4CC;
-            --line-strong: #9FB4A8;
-            --text: #10261F;
-            --dim: #3E594F;
-            --faint: #587166;
+            --bg: #EEF0F2;
+            --raised: #FFFFFF;
+            --sunk: #E3E6EA;
+            --line: #D4D9DF;
+            --line-strong: #AEB6C0;
+            --text: #1C1F23;
+            --dim: #49515B;
+            --faint: #646D78;
             --brass: #8A5E0C;
             --brass-fill: #D19E36;
             --brass-ink: #1B1505;
@@ -82,9 +82,9 @@
             --coral-soft: rgba(180, 63, 46, 0.1);
             --ok: #1E7449;
             --ok-soft: rgba(30, 116, 73, 0.1);
-            --scrim: rgba(16, 38, 31, 0.38);
-            --logo-disc: #F7FAF8;
-            --logo-ink: #10261F;
+            --scrim: rgba(28, 31, 35, 0.38);
+            --logo-disc: #FFFFFF;
+            --logo-ink: #1C1F23;
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1508,7 +1508,7 @@ class BudgetTracker {
         document.documentElement.setAttribute('data-theme', t);
         try { localStorage.setItem('budgetTheme', t); } catch (e) {}
         const meta = $('meta-theme-color');
-        if (meta) meta.setAttribute('content', t === 'light' ? '#E9F0EC' : '#1C1F23');
+        if (meta) meta.setAttribute('content', t === 'light' ? '#EEF0F2' : '#1C1F23');
         document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('active', b.dataset.themeVal === t));
     }
 
