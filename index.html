@@ -976,6 +976,7 @@
                         <input type="number" class="form-input" id="fuel-advance" step="0.01" min="0" inputmode="decimal">
                         <button class="btn" id="update-fuel-advance-btn">Save advance</button>
                     </div>
+                    <p class="settings-note" style="margin-top:-4px">Saving the advance doesn't add it to your income. Add it on the Income tab yourself if you want it counted there.</p>
                     <div id="fuel-bar-section"></div>
                     <div id="fuel-recon-section"></div>
                 </div>
@@ -1674,20 +1675,16 @@ class BudgetTracker {
 
     editIncome(idx) {
         const r = this.entryRef(this.data.current_month, m => m.income, idx);
-        const linked = r.entry.fuel_month;   // the fuel advance: amount stays in step with the Fuel tab
-        const hint = linked ? `This is your ${this.fullMonthName(linked)} fuel advance. Changing the amount also updates the Fuel tab.` : '';
         this.showIncomeDialog('Edit income', r.entry, result => {
             const i = r.index(); if (i < 0) return;
-            if (linked) { result.fuel_month = linked; this.data.months[r.bucket].fuel_advance = result.amount; }
             r.list()[i] = result;
             this.commit(r.bucket);
         }, () => {
-            if (!confirm(linked ? `Delete this income? This also sets your ${this.fullMonthName(linked)} fuel advance to R0.` : 'Delete this income source?')) return false;
+            if (!confirm('Delete this income source?')) return false;
             const i = r.index(); if (i < 0) return;
             r.list().splice(i, 1);
-            if (linked) this.data.months[r.bucket].fuel_advance = 0;
             this.commit(r.bucket);
-        }, hint);
+        });
     }
 
     // "Left Over" = what was actually left in the account from the previous period, typed in by the user
@@ -1735,30 +1732,8 @@ class BudgetTracker {
         const v = parseFloat($('fuel-advance').value || 0);
         if (isNaN(v) || v < 0) return alert('Enter a valid amount (not negative)');
         const md = this.md();
-        md.fuel_advance = v;
-        this.linkAdvanceIncome(md, this.fuelMonthFor(this.data.current_month), v);
+        md.fuel_advance = v;   // income is entered by hand on the Income tab
         this.commit();
-    }
-
-    /*
-     * The advance is also income, entered once: keep one linked income entry equal to the advance.
-     * The first time, an existing unlinked "Fuel"/"Petrol" income in this period is adopted, so
-     * money entered by hand before this feature is not counted twice.
-     */
-    linkAdvanceIncome(md, fuelMonth, amount) {
-        let inc = md.income.find(i => i.fuel_month === fuelMonth);
-        if (!inc) {
-            const hand = md.income.filter(i => !i.fuel_month && /^\s*(fuel|petrol)\b/i.test(i.source));
-            if (hand.length === 1) inc = hand[0];
-        }
-        if (amount <= 0) {
-            if (inc && inc.fuel_month) md.income.splice(md.income.indexOf(inc), 1);
-            return;
-        }
-        if (!inc) { inc = {}; md.income.push(inc); }
-        inc.source = `Fuel advance · ${this.fullMonthName(fuelMonth)}`;
-        inc.amount = amount;
-        inc.fuel_month = fuelMonth;
     }
 
     // Opens a pre-filled Fuel Recon for the surplus (advance minus purchases) of the fuel month on screen
@@ -2187,7 +2162,7 @@ class BudgetTracker {
         md.income.forEach((inc, i) => {
             const row = tbody.insertRow();
             this.makeRowActivatable(row, () => this.editIncome(i), `Edit ${inc.source}`);
-            row.insertCell(0).innerHTML = esc(inc.source) + (inc.fuel_month ? '<span class="muted-tag">Linked to fuel</span>' : '');
+            row.insertCell(0).textContent = inc.source;
             const c = row.insertCell(1);
             c.className = 'num';
             c.innerHTML = `<span class="amount">${money(inc.amount)}</span>`;
